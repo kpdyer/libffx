@@ -1,11 +1,31 @@
-"""Check benchmark CLI reproducibility, warmup counts, and input errors."""
+"""Check benchmark statistics, round trips, and CLI behavior."""
 
+import random
 import sys
 
 import pytest
 
 import benchmark
 from ffx import FF1
+
+
+def test_stats_use_nearest_rank():
+    stats = benchmark._stats(range(20, 0, -1))
+    assert stats["p95_us"] == 19
+    assert stats["median_us"] == 10.5
+    assert stats["min_us"] == 1
+    assert stats["ops_per_sec"] == pytest.approx(1e6 / 10.5)
+    assert benchmark._stats([3, 1, 2])["median_us"] == 2
+    assert benchmark._stats([0])["ops_per_sec"] == float("inf")
+
+
+@pytest.mark.parametrize("warmup", [0, 1])
+def test_first_roundtrip_failure_stops_benchmark(monkeypatch, warmup):
+    cipher = FF1(bytes(16), radix=10)
+    results = iter(["incorrect"])
+    monkeypatch.setattr(cipher, "decrypt", lambda text, *, tweak: next(results))
+    with pytest.raises(AssertionError, match="round-trip failed"):
+        benchmark.time_config(cipher, 10, 0, 16, 1, warmup, rng=random.Random(42))
 
 
 @pytest.mark.parametrize("warmup", [0, 2, 10])
@@ -38,13 +58,23 @@ def test_seeded_inputs_and_warmup(monkeypatch, warmup):
     assert all(tweak == b"" for _, tweak in calls)
 
 
-@pytest.mark.parametrize("option,value", [
+@pytest.mark.parametrize("options", [
     ("--iterations", "0"), ("--iterations", "-1"),
     ("--warmup", "-1"), ("--tweaksize", "-1"),
+    ("--tweaksize", str(2**32)),
+    ("--radix", "1"), ("--radix", "37"),
+    ("--messagesize", "1"), ("--messagesize", "8193"),
+    ("--messagesize", "6", "--radix", "2"),
 ])
-def test_invalid_counts(monkeypatch, capsys, option, value):
-    monkeypatch.setattr(sys, "argv", ["benchmark.py", option, value])
+def test_invalid_options_fail_before_sampling(monkeypatch, capsys, options):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("Invalid options reached sample generation")
+
+    monkeypatch.setattr(benchmark, "time_config", unexpected_run)
+    monkeypatch.setattr(sys, "argv", ["benchmark.py", *options])
     with pytest.raises(SystemExit) as exc:
         benchmark.main()
     assert exc.value.code == 2
-    assert option in capsys.readouterr().err
+    output = capsys.readouterr()
+    assert options[0] in output.err.splitlines()[-1]
+    assert output.out == ""

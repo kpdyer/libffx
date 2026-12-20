@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Time FF1 encryption and decryption, checking every round-trip.
 
 Run a representative sweep with `python benchmark.py`, or select one case:
@@ -9,11 +8,12 @@ Inputs are generated before timing. Warmup uses at most --iterations samples;
 """
 
 import argparse
+import math
 import random
-import statistics
 import time
 
 from ffx import FF1
+from ffx.ff1 import _MAX_MESSAGE_LEN, _MAX_TWEAK_BYTES, _MIN_DOMAIN_SMALL
 
 BASE36 = "0123456789abcdefghijklmnopqrstuvwxyz"
 
@@ -27,6 +27,27 @@ SWEEP_CONFIGS = [
     (36, 16, 16, "base36, 16-char"),
     (10, 10, 64, "decimal, 64-digit"),
 ]
+
+
+def _stats(times_us):
+    ordered = sorted(times_us)
+    count = len(ordered)
+    middle = count // 2
+    median = ordered[middle]
+    if count % 2 == 0:
+        median = (ordered[middle - 1] + median) / 2
+    total = sum(ordered)
+    return {
+        "median_us": median,
+        "min_us": ordered[0],
+        "p95_us": ordered[math.ceil(count * 0.95) - 1],
+        "ops_per_sec": count * 1e6 / total if total else float("inf"),
+    }
+
+
+def _check_roundtrip(message, decrypted):
+    if decrypted != message:
+        raise AssertionError(f"round-trip failed: {message} != {decrypted}")
 
 
 def time_config(cipher, radix, tweaksize, messagesize, iterations, warmup, *, rng):
@@ -44,36 +65,23 @@ def time_config(cipher, radix, tweaksize, messagesize, iterations, warmup, *, rn
 
     # Warmup: build the per-length parameter cache and prime the interpreter.
     for tweak, msg in samples[:warmup]:
-        cipher.decrypt(cipher.encrypt(msg, tweak=tweak), tweak=tweak)
+        ciphertext = cipher.encrypt(msg, tweak=tweak)
+        _check_roundtrip(msg, cipher.decrypt(ciphertext, tweak=tweak))
 
     enc_times, dec_times = [], []
-    enc_total = dec_total = 0.0
     for tweak, msg in samples:
         start = time.perf_counter()
         ciphertext = cipher.encrypt(msg, tweak=tweak)
-        dt = time.perf_counter() - start
-        enc_times.append(dt * 1e6)
-        enc_total += dt
+        elapsed = time.perf_counter() - start
+        enc_times.append(elapsed * 1e6)
 
         start = time.perf_counter()
         plain = cipher.decrypt(ciphertext, tweak=tweak)
-        dt = time.perf_counter() - start
-        dec_times.append(dt * 1e6)
-        dec_total += dt
+        elapsed = time.perf_counter() - start
+        dec_times.append(elapsed * 1e6)
+        _check_roundtrip(msg, plain)
 
-        assert plain == msg, f"round-trip failed: {msg} != {plain}"
-
-    def stats(times, total):
-        ordered = sorted(times)
-        p95 = ordered[min(len(ordered) - 1, int(len(ordered) * 0.95))]
-        return {
-            "median_us": statistics.median(times),
-            "min_us": ordered[0],
-            "p95_us": p95,
-            "ops_per_sec": len(times) / total if total else float("inf"),
-        }
-
-    return {"encrypt": stats(enc_times, enc_total), "decrypt": stats(dec_times, dec_total)}
+    return {"encrypt": _stats(enc_times), "decrypt": _stats(dec_times)}
 
 
 def _print_row(label, radix, tweaksize, messagesize, result):
@@ -100,22 +108,28 @@ def main():
         parser.error("--iterations must be positive")
     if args.warmup < 0:
         parser.error("--warmup must be nonnegative")
-    if args.tweaksize is not None and args.tweaksize < 0:
-        parser.error("--tweaksize must be nonnegative")
-
-    rng = random.Random(args.seed)
-    key = rng.getrandbits(128).to_bytes(16, "big")
-    print(f"KEY=0x{key.hex()}  iterations={args.iterations}  warmup={args.warmup}")
-    print("-" * 100)
 
     single = any(value is not None for value in (args.radix, args.messagesize, args.tweaksize))
     if single:
         radix = args.radix if args.radix is not None else 10
         messagesize = args.messagesize if args.messagesize is not None else 16
         tweaksize = args.tweaksize if args.tweaksize is not None else 8
+        if not 2 <= radix <= len(BASE36):
+            parser.error(f"--radix must be between 2 and {len(BASE36)}")
+        if not 0 <= tweaksize < _MAX_TWEAK_BYTES:
+            parser.error(f"--tweaksize must be between 0 and {_MAX_TWEAK_BYTES - 1}")
+        if not 2 <= messagesize <= _MAX_MESSAGE_LEN:
+            parser.error(f"--messagesize must be between 2 and {_MAX_MESSAGE_LEN}")
+        if radix ** messagesize < _MIN_DOMAIN_SMALL:
+            parser.error(f"--radix raised to --messagesize must be at least {_MIN_DOMAIN_SMALL}")
         configs = [(radix, tweaksize, messagesize, f"radix{radix}")]
     else:
         configs = SWEEP_CONFIGS
+
+    rng = random.Random(args.seed)
+    key = rng.getrandbits(128).to_bytes(16, "big")
+    print(f"KEY=0x{key.hex()}  iterations={args.iterations}  warmup={args.warmup}")
+    print("-" * 100)
 
     for radix, tweaksize, messagesize, label in configs:
         cipher = FF1(key, radix=radix, allow_small_domain=True)
