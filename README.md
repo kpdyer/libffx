@@ -95,7 +95,8 @@ from both `FFXError` and `ValueError`. Wrong argument types raise `TypeError`.
   and explicitly selected prefixes. Preserving shape does not enforce check
   digits, calendar validity, or letter/digit positions.
 - [IP addresses](https://github.com/kpdyer/libffx/blob/master/examples/ip_address.py):
-  use the integer API to preserve valid IPv4 and IPv6 representations.
+  use the integer API to preserve the address family. IPv6 scope IDs such
+  as `%eth0` stay in clear text.
 - [Migrating from v1](https://github.com/kpdyer/libffx/blob/master/MIGRATING.md):
   API changes and compatibility rules for existing ciphertexts.
 

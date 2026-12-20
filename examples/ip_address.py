@@ -1,5 +1,6 @@
-#!/usr/bin/env python3
 """Encrypt entire IP addresses as integers, preserving the address family.
+
+An IPv6 scope ID, such as %eth0, stays in clear text.
 
 Run with: python -m examples.ip_address
 """
@@ -10,20 +11,25 @@ import secrets
 from ffx import FF1
 
 
+def _transform(ip: str, cipher: FF1, *, decrypt: bool) -> str:
+    addr = ipaddress.ip_address(ip)
+    operation = cipher.decrypt_int if decrypt else cipher.encrypt_int
+    value = operation(int(addr), domain=1 << addr.max_prefixlen, tweak=b"ip")
+    # Small integers can also be IPv6 addresses. Keep the original family.
+    result = str(type(addr)(value))
+    if isinstance(addr, ipaddress.IPv6Address) and addr.scope_id is not None:
+        return f"{result}%{addr.scope_id}"
+    return result
+
+
 def encrypt_ip(ip: str, cipher: FF1) -> str:
     """Encrypt an IPv4 or IPv6 address to another valid address."""
-    addr = ipaddress.ip_address(ip)
-    domain = 2 ** (32 if addr.version == 4 else 128)
-    encrypted = cipher.encrypt_int(int(addr), domain=domain, tweak=b"ip")
-    return str(type(addr)(encrypted))
+    return _transform(ip, cipher, decrypt=False)
 
 
 def decrypt_ip(ip: str, cipher: FF1) -> str:
     """Decrypt an address produced by encrypt_ip."""
-    addr = ipaddress.ip_address(ip)
-    domain = 2 ** (32 if addr.version == 4 else 128)
-    decrypted = cipher.decrypt_int(int(addr), domain=domain, tweak=b"ip")
-    return str(type(addr)(decrypted))
+    return _transform(ip, cipher, decrypt=True)
 
 
 def main():
