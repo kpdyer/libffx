@@ -45,6 +45,13 @@ def test_ip_family_and_roundtrip(address):
     assert decrypt_ip(encrypted, cipher) == str(ipaddress.ip_address(address))
 
 
+def test_scoped_ipv6_preserves_interface():
+    cipher = FF1(KEY)
+    encrypted = encrypt_ip("fe80::1%eth0", cipher)
+    assert encrypted.endswith("%eth0")
+    assert decrypt_ip(encrypted, cipher) == "fe80::1%eth0"
+
+
 @pytest.mark.parametrize("value", [0, 1, 2**32 - 1])
 def test_ipv6_small_ciphertext(value):
     cipher = FF1(KEY)
