@@ -9,6 +9,7 @@ existing ciphertexts would change. Long outputs are compared by digest.
 """
 
 import hashlib
+from decimal import Decimal
 
 import pytest
 
@@ -86,6 +87,7 @@ def test_int_vector(key, domain, t, expected):
     cipher = FF1(key)
     x = domain // 3
     y = cipher.encrypt_int(x, domain=domain, tweak=tweak(t))
-    shown = str(y) if domain.bit_length() <= 200 else digest(str(y))
+    # Preserve the decimal digests even with PYTHONINTMAXSTRDIGITS=640.
+    shown = str(y) if domain.bit_length() <= 200 else digest(str(Decimal(y)))
     assert shown == expected
     assert cipher.decrypt_int(y, domain=domain, tweak=tweak(t)) == x
