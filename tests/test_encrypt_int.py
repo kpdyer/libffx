@@ -69,6 +69,34 @@ def test_independent_of_instance_alphabet():
             assert dna.encrypt_int(x, domain=domain, tweak=b"tw") == expected
 
 
+def test_cycle_walking_with_cached_string_parameters():
+    # libffx 2.0.1 answers. The string and integer have the same n and
+    # tweak length but different radices. The first integer pass yields
+    # 1014063, so reaching the expected result requires a second pass.
+    cipher = FF1(KEY, radix=10)
+    assert cipher.encrypt("0" * 20, tweak=b"tw") == "96190444161389283778"
+    assert cipher.encrypt_int(x=0, domain=10**6, tweak=b"tw") == 149586
+    assert cipher.decrypt_int(y=149586, domain=10**6, tweak=b"tw") == 0
+
+
+@pytest.mark.parametrize("invalid", [True, 1.0, "1"])
+def test_integer_argument_types(invalid):
+    cipher = FF1(KEY)
+    for operation in (cipher.encrypt_int, cipher.decrypt_int):
+        with pytest.raises(TypeError, match="domain"):
+            operation(0, domain=invalid)
+        with pytest.raises(TypeError, match="value"):
+            operation(invalid, domain=10**6)
+
+
+def test_oversized_integers_raise_domain_error():
+    cipher = FF1(KEY)
+    huge = 10**5000  # Exceeds Python's default decimal conversion limit.
+    for value, domain in [(huge, 10**6), (0, -huge), (-1, huge)]:
+        with pytest.raises(DomainError):
+            cipher.encrypt_int(value, domain=domain)
+
+
 def test_value_out_of_range():
     cipher = FF1(KEY)
     with pytest.raises(DomainError):

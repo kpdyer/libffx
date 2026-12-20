@@ -161,6 +161,11 @@ class TestArgumentTypes:
         with pytest.raises(TypeError):
             FF1(KEY, alphabet=alphabet)
 
+    @pytest.mark.parametrize("flag", ["False", 1, 0, None])
+    def test_allow_small_domain_must_be_bool(self, flag):
+        with pytest.raises(TypeError, match="allow_small_domain"):
+            FF1(KEY, allow_small_domain=flag)
+
 
 class TestErrorHierarchy:
     def test_validation_errors_are_ffxerror_and_valueerror(self):
