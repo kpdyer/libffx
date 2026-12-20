@@ -91,3 +91,11 @@ def test_int_vector(key, domain, t, expected):
     shown = str(y) if domain.bit_length() <= 200 else digest(str(Decimal(y)))
     assert shown == expected
     assert cipher.decrypt_int(y, domain=domain, tweak=tweak(t)) == x
+
+
+def test_parameter_cache_eviction_preserves_ciphertexts():
+    cipher = FF1(KEY, radix=10)
+    for size in range(256):
+        cipher.encrypt("0123456789", tweak=bytes(size))
+    assert cipher._params.cache_info().currsize == 128
+    assert cipher.encrypt("0123456789") == "2433477484"
