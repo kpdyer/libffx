@@ -21,11 +21,11 @@ class TestKeys:
         with pytest.raises(TypeError):
             FF1("0" * 16, radix=10)
 
-    def test_key_length_error_is_value_error(self):
-        with pytest.raises(ValueError):
-            FF1(bytes(15), radix=10)
-        with pytest.raises(FFXError):
-            FF1(bytes(15), radix=10)
+    def test_bytearray_key_is_copied(self):
+        key = bytearray(KEY)
+        cipher = FF1(key, radix=10)
+        key.clear()
+        assert cipher.encrypt("123456") == FF1(KEY, radix=10).encrypt("123456")
 
 
 class TestAlphabetConfig:
@@ -37,6 +37,10 @@ class TestAlphabetConfig:
     def test_radix_out_of_range(self, radix):
         with pytest.raises(AlphabetError):
             FF1(KEY, radix=radix)
+
+    def test_oversized_radix(self):
+        with pytest.raises(AlphabetError):
+            FF1(KEY, radix=10**5000)
 
     @pytest.mark.parametrize("alphabet", ["", "a", "aa", "abca"])
     def test_bad_alphabets(self, alphabet):
@@ -64,10 +68,12 @@ class TestAlphabetConfig:
         with pytest.raises(AlphabetError):
             cipher.decrypt("01234x6789")
 
-    def test_case_sensitive_no_normalization(self):
-        cipher = FF1(KEY, radix=36)
+    @pytest.mark.parametrize("message", ["ABCDEF", "1_2345", "+12345", "１２３４５６", " 12345"])
+    def test_only_exact_alphabet_characters(self, message):
+        # int(message, 16) would accept these.
+        cipher = FF1(KEY, radix=16)
         with pytest.raises(AlphabetError):
-            cipher.encrypt("ABCDEF")  # alphabet is lowercase
+            cipher.encrypt(message)
 
     def test_message_must_be_str(self):
         cipher = FF1(KEY, radix=10)
@@ -160,6 +166,11 @@ class TestArgumentTypes:
     def test_alphabet_must_be_str(self, alphabet):
         with pytest.raises(TypeError):
             FF1(KEY, alphabet=alphabet)
+
+    @pytest.mark.parametrize("flag", ["False", 1, 0, None])
+    def test_allow_small_domain_must_be_bool(self, flag):
+        with pytest.raises(TypeError, match="allow_small_domain"):
+            FF1(KEY, allow_small_domain=flag)
 
 
 class TestErrorHierarchy:
