@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Example usage of the ffx library (NIST SP 800-38G FF1)."""
 
 import secrets
