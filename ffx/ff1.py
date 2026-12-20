@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from functools import lru_cache, partial
 from typing import NamedTuple
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -48,12 +49,7 @@ _MAX_MESSAGE_LEN = 2 ** 13
 
 
 class _FParams(NamedTuple):
-    """Cached, (radix, n, t)-dependent parameters for the round function.
-
-    Everything here is a pure function of the radix, the message length
-    ``n``, the tweak length ``t``, and the key, so it is computed once per
-    distinct (radix, n, t) and reused across rounds and calls.
-    """
+    """Round parameters for one key, radix, message length and tweak length."""
 
     e_p: int          # AES(P) as an int: the CBC-MAC chain value after block P
     b_bytes: int      # width, in bytes, of the NUM(B) field appended to Q
@@ -72,6 +68,36 @@ class _PerThreadECB(threading.local):
 
     def __init__(self, cipher: Cipher[modes.ECB]) -> None:
         self.encrypt = cipher.encryptor().update
+
+
+def _make_params(ecb: _PerThreadECB, radix: int, n: int, t: int) -> _FParams:
+    """Compute the FF1 header and moduli for n numerals and t tweak bytes."""
+    u = n // 2
+    mod_even: int = radix ** u
+    mod_odd = mod_even * radix if n % 2 else mod_even
+    # b is the number of bytes needed to represent the widest half.
+    b_bytes = ((mod_odd - 1).bit_length() + 7) // 8
+    d = 4 * ((b_bytes + 3) // 4) + 4
+
+    # P is the fixed 16-byte header. Cache the CBC-MAC chain after P.
+    P = (
+        b"\x01\x02\x01"
+        + radix.to_bytes(3, "big")
+        + bytes((_NUM_ROUNDS, u % 256))
+        + n.to_bytes(4, "big")
+        + t.to_bytes(4, "big")
+    )
+    # codeql[py/weak-cryptographic-algorithm] One-block CIPH_K; see FF1.__init__.
+    e_p = int.from_bytes(ecb.encrypt(P), "big")
+    return _FParams(
+        e_p=e_p,
+        b_bytes=b_bytes,
+        d=d,
+        # Pad between the tweak and round byte so Q fills whole blocks.
+        q_zero_pad=(-t - b_bytes - 1) % 16,
+        mod_even=mod_even,
+        mod_odd=mod_odd,
+    )
 
 
 class FF1:
@@ -145,10 +171,9 @@ class FF1:
         # Cipher description for the long-MAC CBC path; encryptor() on it
         # creates a fresh zero-IV context per call.
         self._cbc_cipher = Cipher(aes, modes.CBC(b"\x00" * 16))
-        # Per-(radix, message length, tweak length) parameter cache; see
-        # _FParams. radix is part of the key because encrypt_int always
-        # runs at radix 2, independent of the instance's alphabet.
-        self._param_cache: dict[tuple[int, int, int], _FParams] = {}
+        # Limit retained length combinations. Bind only the thread-local
+        # context so no global cache or reference cycle keeps the key alive.
+        self._params = lru_cache(maxsize=128)(partial(_make_params, self._ecb))
 
     # ------------------------------------------------------------------
     # String API
@@ -196,10 +221,9 @@ class FF1:
         u = n // 2
         a = numerals.to_int(message[:u])
         b = numerals.to_int(message[u:])
-        if encrypt:
-            a, b = self._encrypt_core(radix, n, a, b, tweak)
-        else:
-            a, b = self._decrypt_core(radix, n, a, b, tweak)
+        params = self._params(radix, n, len(tweak))
+        core = _encrypt_core if encrypt else _decrypt_core
+        a, b = core(a, b, params, self._round_function(params, tweak))
         return numerals.to_str(a, u) + numerals.to_str(b, n - u)
 
     # ------------------------------------------------------------------
@@ -242,11 +266,13 @@ class FF1:
 
         # Cycle walk over the smallest power-of-two domain that contains
         # the requested range, keeping the wider half on the right.
-        core = self._encrypt_core if encrypt else self._decrypt_core
+        params = self._params(2, n, len(tweak))
+        round_function = self._round_function(params, tweak)
+        core = _encrypt_core if encrypt else _decrypt_core
         v = n - n // 2
         mask = (1 << v) - 1
         while True:
-            a, b = core(2, n, value >> v, value & mask, tweak)
+            a, b = core(value >> v, value & mask, params, round_function)
             value = (a << v) | b
             if value < domain:
                 return value
@@ -268,46 +294,6 @@ class FF1:
     # ------------------------------------------------------------------
     # FF1 core (SP 800-38G Algorithms 7 and 8)
     # ------------------------------------------------------------------
-
-    def _params(self, radix: int, n: int, t: int) -> _FParams:
-        cache_key = (radix, n, t)
-        params = self._param_cache.get(cache_key)
-        if params is not None:
-            return params
-
-        u = n // 2
-        v = n - u
-        # b = ceil(ceil(v * log2(radix)) / 8), computed exactly:
-        # ceil(v * log2(radix)) == ceil(log2(radix**v)) == (radix**v - 1).bit_length()
-        b_bytes = ((radix ** v - 1).bit_length() + 7) // 8
-        d = 4 * ((b_bytes + 3) // 4) + 4
-
-        # P is the fixed 16-byte header block for this (radix, n, t).
-        # Because it never changes, its CBC-MAC first-block image AES(P) is
-        # precomputed once here.
-        P = (
-            b"\x01\x02\x01"
-            + radix.to_bytes(3, "big")
-            + b"\x0a"                      # always ten rounds
-            + bytes((u % 256,))
-            + n.to_bytes(4, "big")
-            + t.to_bytes(4, "big")
-        )
-        # codeql[py/weak-cryptographic-algorithm] One-block CIPH_K; see FF1.__init__.
-        e_p = int.from_bytes(self._ecb.encrypt(P), "big")
-
-        params = _FParams(
-            e_p=e_p,
-            b_bytes=b_bytes,
-            d=d,
-            # Zero bytes between the tweak and the round byte so that
-            # len(Q) is a multiple of 16 (P is already one whole block).
-            q_zero_pad=(-t - b_bytes - 1) % 16,
-            mod_even=radix ** u,
-            mod_odd=radix ** v,
-        )
-        self._param_cache[cache_key] = params
-        return params
 
     def _cbc_mac(self, x: int, blocks: int) -> int:
         """The final block of the zero-IV AES-CBC-MAC over x encoded as
@@ -373,27 +359,25 @@ class FF1:
 
         return F
 
-    def _encrypt_core(
-        self, radix: int, n: int, a: int, b: int, tweak: bytes
-    ) -> tuple[int, int]:
-        """SP 800-38G Algorithm 7 on integer halves (a, b) = (NUM(A), NUM(B))."""
-        params = self._params(radix, n, len(tweak))
-        F = self._round_function(params, tweak)
-        mod_even, mod_odd = params.mod_even, params.mod_odd
-        for i in range(_NUM_ROUNDS):
-            y = F(i, b)
-            a, b = b, (a + y) % (mod_odd if i & 1 else mod_even)
-        return a, b
 
-    def _decrypt_core(
-        self, radix: int, n: int, a: int, b: int, tweak: bytes
-    ) -> tuple[int, int]:
-        """SP 800-38G Algorithm 8 on integer halves (a, b) = (NUM(A), NUM(B))."""
-        params = self._params(radix, n, len(tweak))
-        F = self._round_function(params, tweak)
-        mod_even, mod_odd = params.mod_even, params.mod_odd
-        for i in range(_NUM_ROUNDS - 1, -1, -1):
-            c, b = b, a
-            y = F(i, b)
-            a = (c - y) % (mod_odd if i & 1 else mod_even)
-        return a, b
+def _encrypt_core(
+    a: int, b: int, params: _FParams, F: Callable[[int, int], int]
+) -> tuple[int, int]:
+    """SP 800-38G Algorithm 7 on integer halves (a, b) = (NUM(A), NUM(B))."""
+    mod_even, mod_odd = params.mod_even, params.mod_odd
+    for i in range(_NUM_ROUNDS):
+        y = F(i, b)
+        a, b = b, (a + y) % (mod_odd if i & 1 else mod_even)
+    return a, b
+
+
+def _decrypt_core(
+    a: int, b: int, params: _FParams, F: Callable[[int, int], int]
+) -> tuple[int, int]:
+    """SP 800-38G Algorithm 8 on integer halves (a, b) = (NUM(A), NUM(B))."""
+    mod_even, mod_odd = params.mod_even, params.mod_odd
+    for i in range(_NUM_ROUNDS - 1, -1, -1):
+        c, b = b, a
+        y = F(i, b)
+        a = (c - y) % (mod_odd if i & 1 else mod_even)
+    return a, b
