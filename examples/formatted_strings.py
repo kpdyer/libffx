@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Encrypt alphanumeric characters together, leaving separators in place.
 
 Use radix=10 for digits or radix=36 for lowercase alphanumeric input.

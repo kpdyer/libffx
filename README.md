@@ -50,8 +50,9 @@ FF1(key, *, radix=None, alphabet=None, allow_small_domain=False)
 - `radix`: 2–36, using `"0123456789abcdefghijklmnopqrstuvwxyz"[:radix]`.
 - `alphabet`: 2–65,536 unique Unicode characters. Supply at most one of
   `radix` and `alphabet`; omit both for an integer-only instance.
-- `allow_small_domain`: lower the minimum domain size from 1,000,000
-  (Draft SP 800-38G Rev 1) to 100 (original SP 800-38G).
+- `allow_small_domain`: must be a boolean. Set it to `True` to lower the
+  minimum domain size from 1,000,000 (Draft SP 800-38G Rev 1) to 100
+  (original SP 800-38G).
 
 Reuse one instance per key; instances may be shared between threads.
 
@@ -95,7 +96,8 @@ from both `FFXError` and `ValueError`. Wrong argument types raise `TypeError`.
   and explicitly selected prefixes. Preserving shape does not enforce check
   digits, calendar validity, or letter/digit positions.
 - [IP addresses](https://github.com/kpdyer/libffx/blob/master/examples/ip_address.py):
-  use the integer API to preserve valid IPv4 and IPv6 representations.
+  use the integer API to preserve the address family. IPv6 scope IDs such
+  as `%eth0` stay in clear text.
 - [Migrating from v1](https://github.com/kpdyer/libffx/blob/master/MIGRATING.md):
   API changes and compatibility rules for existing ciphertexts.
 

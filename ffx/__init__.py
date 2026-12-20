@@ -26,10 +26,10 @@ from .ff1 import FF1
 
 __all__ = [
     "FF1",
-    "FFXError",
-    "KeyLengthError",
     "AlphabetError",
     "DomainError",
+    "FFXError",
+    "KeyLengthError",
     "__version__",
 ]
 
