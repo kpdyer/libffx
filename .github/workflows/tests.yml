@@ -45,3 +45,25 @@ jobs:
           python example.py
           python -m examples.formatted_strings
           python -m examples.ip_address
+
+      - name: Check the installed wheel and its type hints
+        if: matrix.python-version == '3.12'
+        run: |
+          python -m pip install build
+          python -m build
+          cd "$RUNNER_TEMP"
+          python -m pip install --force-reinstall --no-deps "$GITHUB_WORKSPACE"/dist/*.whl
+          cat > check_wheel.py <<'PY'
+          from importlib.metadata import version
+          from typing import assert_type
+
+          from ffx import FF1, __version__
+
+          assert version("libffx") == __version__
+          cipher = FF1(bytearray(16), radix=10)
+          tweak = bytearray(b"example")
+          encrypted = assert_type(cipher.encrypt("123456", tweak=tweak), str)
+          assert cipher.decrypt(encrypted, tweak=tweak) == "123456"
+          PY
+          python -m mypy --strict check_wheel.py
+          python check_wheel.py
