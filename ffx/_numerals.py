@@ -45,6 +45,10 @@ class Numerals(NamedTuple):
             return None  # Integer-only instance.
         elif not isinstance(alphabet, str):
             raise TypeError(f"alphabet must be a str, got {type(alphabet).__name__}")
+        else:
+            # Match built-ins by exact characters, even when a str subclass
+            # overrides equality or hashing.
+            alphabet = str.__str__(alphabet)
 
         radix = len(alphabet)
         if radix < 2:

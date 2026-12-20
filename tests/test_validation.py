@@ -54,6 +54,15 @@ class TestAlphabetConfig:
     def test_alphabet_at_limit(self):
         FF1(KEY, alphabet="".join(map(chr, range(65536))))
 
+    def test_alphabet_does_not_require_hashable_string(self):
+        class Alphabet(str):
+            __hash__ = None
+
+        cipher = FF1(KEY, alphabet=Alphabet("0123456789ABCDEF"))
+        encrypted = cipher.encrypt("AB12CD")
+        assert encrypted == encrypted.upper()
+        assert cipher.decrypt(encrypted) == "AB12CD"
+
     def test_integer_only_instance_rejects_strings(self):
         cipher = FF1(KEY)
         with pytest.raises(AlphabetError, match="radix= or alphabet="):
