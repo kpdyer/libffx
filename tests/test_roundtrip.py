@@ -74,6 +74,20 @@ def test_custom_alphabet_roundtrip(alphabet):
             assert cipher.decrypt(ciphertext, tweak=tweak) == message
 
 
+@pytest.mark.parametrize("radix", [2, 8, 10, 16])
+def test_long_builtin_conversions_match_custom_alphabet(radix):
+    # Odd length with both halves above Python's lowest decimal digit limit.
+    alphabet = "0123456789abcdef"[:radix]
+    reversed_alphabet = alphabet[::-1]
+    swap = str.maketrans(alphabet, reversed_alphabet)
+    message = random_message(random.Random(radix), alphabet, 1283)
+    custom = FF1(KEY16, alphabet=reversed_alphabet)
+    expected = custom.encrypt(message.translate(swap)).translate(swap)
+    for cipher in (FF1(KEY16, radix=radix), FF1(KEY16, alphabet=alphabet)):
+        assert cipher.encrypt(message) == expected
+        assert cipher.decrypt(expected) == message
+
+
 def test_different_tweaks_give_different_ciphertexts():
     cipher = FF1(KEY16, radix=10)
     message = "01234567890123456789"  # domain 10**20: collisions implausible

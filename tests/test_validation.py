@@ -38,6 +38,10 @@ class TestAlphabetConfig:
         with pytest.raises(AlphabetError):
             FF1(KEY, radix=radix)
 
+    def test_oversized_radix(self):
+        with pytest.raises(AlphabetError):
+            FF1(KEY, radix=10**5000)
+
     @pytest.mark.parametrize("alphabet", ["", "a", "aa", "abca"])
     def test_bad_alphabets(self, alphabet):
         with pytest.raises(AlphabetError):
@@ -49,6 +53,15 @@ class TestAlphabetConfig:
 
     def test_alphabet_at_limit(self):
         FF1(KEY, alphabet="".join(map(chr, range(65536))))
+
+    def test_alphabet_does_not_require_hashable_string(self):
+        class Alphabet(str):
+            __hash__ = None
+
+        cipher = FF1(KEY, alphabet=Alphabet("0123456789ABCDEF"))
+        encrypted = cipher.encrypt("AB12CD")
+        assert encrypted == encrypted.upper()
+        assert cipher.decrypt(encrypted) == "AB12CD"
 
     def test_integer_only_instance_rejects_strings(self):
         cipher = FF1(KEY)
@@ -64,10 +77,12 @@ class TestAlphabetConfig:
         with pytest.raises(AlphabetError):
             cipher.decrypt("01234x6789")
 
-    def test_case_sensitive_no_normalization(self):
-        cipher = FF1(KEY, radix=36)
+    @pytest.mark.parametrize("message", ["ABCDEF", "1_2345", "+12345", "１２３４５６", " 12345"])
+    def test_only_exact_alphabet_characters(self, message):
+        # int(message, 16) would accept these.
+        cipher = FF1(KEY, radix=16)
         with pytest.raises(AlphabetError):
-            cipher.encrypt("ABCDEF")  # alphabet is lowercase
+            cipher.encrypt(message)
 
     def test_message_must_be_str(self):
         cipher = FF1(KEY, radix=10)

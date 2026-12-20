@@ -16,21 +16,14 @@ is a wire contract; do not change it.
 
 from __future__ import annotations
 
-import string
 import threading
 from collections.abc import Callable
 from typing import NamedTuple
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
+from ._numerals import Numerals
 from .exceptions import AlphabetError, DomainError, KeyLengthError
-
-#: Default numerals for radix-N instances (radix 2..36), per the FFX
-#: convention: digits then lowercase letters.
-_BASE36_ALPHABET = string.digits + string.ascii_lowercase
-
-#: format() specs that render the radix-N alphabets they are keyed by.
-_FORMAT_SPECS = {2: "b", 8: "o", 10: "d", 16: "x"}
 
 _NUM_ROUNDS = 10
 
@@ -42,8 +35,6 @@ _MIN_DOMAIN = 1_000_000
 #: with allow_small_domain=True.
 _MIN_DOMAIN_SMALL = 100
 
-_MAX_ALPHABET = 65536
-
 _MAX_TWEAK_BYTES = 2 ** 32  # exclusive: len(tweak) must be < 2**32
 
 #: Maximum message length (numeral characters) for the string API and
@@ -54,12 +45,6 @@ _MAX_TWEAK_BYTES = 2 ** 32  # exclusive: len(tweak) must be < 2**32
 #: case under a fraction of a second while covering every practical
 #: format-preserving use.
 _MAX_MESSAGE_LEN = 2 ** 13
-
-#: Numeral strings longer than this are converted half by half, which is
-#: much faster than one numeral at a time. It is also well under 640, the
-#: lowest limit sys.set_int_max_str_digits() accepts, so int() and format()
-#: never hit that limit.
-_SPLIT_LEN = 64
 
 
 class _FParams(NamedTuple):
@@ -76,57 +61,6 @@ class _FParams(NamedTuple):
     q_zero_pad: int   # zero bytes between the tweak and the round byte in Q
     mod_even: int     # radix ** u, the modulus on even rounds
     mod_odd: int      # radix ** v, the modulus on odd rounds
-
-
-class _Numerals(NamedTuple):
-    """The numeral alphabet of a string-API instance, with the
-    SP 800-38G NUM/STR conversions over it. Integer-only instances
-    (no radix/alphabet) have none."""
-
-    alphabet: str
-    radix: int
-    char_to_digit: dict[str, int]
-    format_spec: str | None  # for radix 2, 8, 10, 16: format() and int() handle it
-
-    def to_int(self, s: str) -> int:
-        """NUM_radix(s): fold a numeral string to an integer."""
-        if len(s) > _SPLIT_LEN:
-            k = len(s) // 2
-            scale: int = self.radix ** k
-            return self.to_int(s[:-k]) * scale + self.to_int(s[-k:])
-        # Only alphabet characters survive strip(), so int() never sees the
-        # signs, spaces, underscores, or uppercase it would also accept.
-        if self.format_spec and not s.strip(self.alphabet):
-            return int(s, self.radix)
-        radix = self.radix
-        lookup = self.char_to_digit
-        x = 0
-        try:
-            for ch in s:
-                x = x * radix + lookup[ch]
-        except KeyError as exc:
-            bad = exc.args[0]
-            raise AlphabetError(
-                f"character {bad!r} is not in the alphabet"
-            ) from None
-        return x
-
-    def to_str(self, x: int, width: int) -> str:
-        """STR_radix(x, width): unfold an integer to a fixed-width numeral
-        string."""
-        if width > _SPLIT_LEN:
-            k = width // 2
-            high, low = divmod(x, self.radix ** k)
-            return self.to_str(high, width - k) + self.to_str(low, k)
-        if self.format_spec is not None:
-            return format(x, self.format_spec).zfill(width)
-        radix = self.radix
-        alphabet = self.alphabet
-        out: list[str] = []
-        for _ in range(width):
-            x, digit = divmod(x, radix)
-            out.append(alphabet[digit])
-        return "".join(reversed(out))
 
 
 class _PerThreadECB(threading.local):
@@ -191,48 +125,13 @@ class FF1:
                 f"(AES-128/192/256), got {len(key)}"
             )
 
-        if radix is not None and alphabet is not None:
-            raise AlphabetError("pass at most one of radix= and alphabet=")
-        if radix is not None:
-            if not isinstance(radix, int) or isinstance(radix, bool):
-                raise TypeError(
-                    f"radix must be an int, got {type(radix).__name__}"
-                )
-            if not 2 <= radix <= 36:
-                raise AlphabetError(f"radix must be in [2, 36], got {radix}")
-            alphabet = _BASE36_ALPHABET[:radix]
-        elif alphabet is not None:
-            if not isinstance(alphabet, str):
-                raise TypeError(
-                    f"alphabet must be a str, got {type(alphabet).__name__}"
-                )
-            if len(alphabet) < 2:
-                raise AlphabetError(
-                    "alphabet must contain at least 2 characters"
-                )
-            if len(alphabet) > _MAX_ALPHABET:
-                raise AlphabetError(
-                    f"alphabet must contain at most {_MAX_ALPHABET} characters"
-                )
-            if len(set(alphabet)) != len(alphabet):
-                raise AlphabetError("alphabet characters must be unique")
-
-        format_spec = _FORMAT_SPECS.get(radix) if radix is not None else None
-        self._numerals = (
-            _Numerals(
-                alphabet,
-                len(alphabet),
-                {c: i for i, c in enumerate(alphabet)},
-                format_spec,
-            )
-            if alphabet is not None
-            else None
-        )
         if not isinstance(allow_small_domain, bool):
             raise TypeError("allow_small_domain must be a bool")
         self._min_domain = (
             _MIN_DOMAIN_SMALL if allow_small_domain else _MIN_DOMAIN
         )
+
+        self._numerals = Numerals.from_config(radix, alphabet, self._min_domain)
 
         # ECB here is the raw single-block AES primitive, which SP 800-38G
         # builds FF1 from (the CBC-MAC chain in F and the S-extension
@@ -287,7 +186,7 @@ class FF1:
                 f"message of length {n} exceeds the maximum supported "
                 f"length of {_MAX_MESSAGE_LEN} numerals"
             )
-        if n < 2 or radix ** n < self._min_domain:
+        if n < numerals.min_length:
             raise DomainError(
                 f"message of length {n} over radix {radix} gives a domain "
                 f"below the minimum (need length >= 2 and radix**length >= "
