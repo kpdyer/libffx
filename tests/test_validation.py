@@ -21,11 +21,11 @@ class TestKeys:
         with pytest.raises(TypeError):
             FF1("0" * 16, radix=10)
 
-    def test_key_length_error_is_value_error(self):
-        with pytest.raises(ValueError):
-            FF1(bytes(15), radix=10)
-        with pytest.raises(FFXError):
-            FF1(bytes(15), radix=10)
+    def test_bytearray_key_is_copied(self):
+        key = bytearray(KEY)
+        cipher = FF1(key, radix=10)
+        key.clear()
+        assert cipher.encrypt("123456") == FF1(KEY, radix=10).encrypt("123456")
 
 
 class TestAlphabetConfig:

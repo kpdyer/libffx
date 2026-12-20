@@ -52,13 +52,12 @@ include = ["ffx*"]
 version = {attr = "ffx.__version__"}
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "ffx"]
+addopts = "--doctest-modules"
 
 [tool.mypy]
 python_version = "3.10"
-warn_return_any = true
-warn_unused_configs = true
-ignore_missing_imports = true
+strict = true
 
 [tool.coverage.run]
 source = ["ffx"]

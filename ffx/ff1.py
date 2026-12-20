@@ -176,7 +176,7 @@ class FF1:
 
     def __init__(
         self,
-        key: bytes,
+        key: bytes | bytearray,
         *,
         radix: int | None = None,
         alphabet: str | None = None,
@@ -253,17 +253,19 @@ class FF1:
     # String API
     # ------------------------------------------------------------------
 
-    def encrypt(self, plaintext: str, *, tweak: bytes = b"") -> str:
+    def encrypt(self, plaintext: str, *, tweak: bytes | bytearray = b"") -> str:
         """Encrypt a numeral string; returns a same-length string over the
         same alphabet."""
         return self._crypt_str(plaintext, tweak, encrypt=True)
 
-    def decrypt(self, ciphertext: str, *, tweak: bytes = b"") -> str:
+    def decrypt(self, ciphertext: str, *, tweak: bytes | bytearray = b"") -> str:
         """Decrypt a numeral string; inverse of :meth:`encrypt` for the
         same key and tweak."""
         return self._crypt_str(ciphertext, tweak, encrypt=False)
 
-    def _crypt_str(self, message: str, tweak: bytes, *, encrypt: bool) -> str:
+    def _crypt_str(
+        self, message: str, tweak: bytes | bytearray, *, encrypt: bool
+    ) -> str:
         tweak = self._check_tweak(tweak)
         numerals = self._numerals
         if numerals is None:
@@ -303,7 +305,9 @@ class FF1:
     # Integer API (normative wire contract; see module docstring)
     # ------------------------------------------------------------------
 
-    def encrypt_int(self, x: int, *, domain: int, tweak: bytes = b"") -> int:
+    def encrypt_int(
+        self, x: int, *, domain: int, tweak: bytes | bytearray = b""
+    ) -> int:
         """Encrypt an integer 0 <= x < domain to another integer in the
         same range, via FF1 at radix 2 over (domain-1).bit_length() bits
         with cycle walking."""
@@ -318,7 +322,9 @@ class FF1:
             if y < domain:
                 return y
 
-    def decrypt_int(self, y: int, *, domain: int, tweak: bytes = b"") -> int:
+    def decrypt_int(
+        self, y: int, *, domain: int, tweak: bytes | bytearray = b""
+    ) -> int:
         """Inverse of :meth:`encrypt_int` for the same key, domain, and
         tweak."""
         tweak = self._check_tweak(tweak)
@@ -360,7 +366,7 @@ class FF1:
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _check_tweak(tweak: bytes) -> bytes:
+    def _check_tweak(tweak: bytes | bytearray) -> bytes:
         if not isinstance(tweak, (bytes, bytearray)):
             raise TypeError(
                 f"tweak must be bytes, got {type(tweak).__name__}"
