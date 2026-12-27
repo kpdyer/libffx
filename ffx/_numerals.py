@@ -103,4 +103,5 @@ class Numerals(NamedTuple):
         for _ in range(width):
             x, digit = divmod(x, radix)
             out.append(alphabet[digit])
-        return "".join(reversed(out))
+        out.reverse()
+        return "".join(out)
