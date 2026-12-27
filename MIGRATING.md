@@ -1,4 +1,25 @@
-# Migrating from v1 (FFX[radix])
+# Migrating between libffx versions
+
+## Migrating from v2 to v3
+
+Before upgrading, check the lengths of stored strings and the domain sizes
+used for stored integers. Starting with 3.0.0, both encryption and decryption
+raise `DomainError` for strings longer than 8,192 characters or integer
+domains larger than `2**8192`. The domain limit applies even if the integer
+itself is small.
+
+If any records exceed these limits, keep a working v2 environment available
+to read them until you finish migrating them. Check indirect dependencies
+too. For example, `fte` 0.4.1 allows `libffx>=2.0.0`, so a fresh install can
+select v3.
+
+Pass `True` or `False` for `allow_small_domain`. Other types, including
+integers and strings, now raise `TypeError`.
+
+## Migrating from v1 (FFX[radix])
+
+If you're upgrading directly to v3, also check the
+[v3 limits](#migrating-from-v2-to-v3).
 
 v2 is a rewrite with a new API. v1 implemented the FFX[radix] addendum
 profile, which is FF1 with the tweak taken as a numeral string instead of
@@ -29,9 +50,6 @@ Behaviour changes to check before decrypting v1 data with v2:
   needs `allow_small_domain=True`; data with `radix**n < 100` (including
   every one-numeral message) cannot be decrypted by v2 at all and must be
   re-encrypted in a larger format with v1 before upgrading.
-- **Maximum length.** v1 enforced no maximum. v2 caps the message length at
-  `8192` numeral characters and integer domains at `2**8192`; longer inputs
-  raise `DomainError`.
 - **Python 3.9** is no longer supported.
 
 API changes:

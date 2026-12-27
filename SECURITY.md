@@ -2,14 +2,9 @@
 
 ## Supported Versions
 
-`libffx` is distributed on [PyPI](https://pypi.org/project/libffx/). Security
-fixes are released against the latest published version; please make sure you
-are on the most recent release before reporting an issue.
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.x     | :white_check_mark: |
-| < 2.0   | :x:                |
+Security fixes target the [latest release on PyPI](https://pypi.org/project/libffx/).
+Please check that you're using that release before reporting an issue.
+The version on `master` may be ahead of PyPI.
 
 ## Reporting a Vulnerability
 

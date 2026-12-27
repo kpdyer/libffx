@@ -16,6 +16,9 @@ integers in the same range. Python 3.10+.
 python -m pip install libffx
 ```
 
+**Upgrading to 3.0.0?** Check the [new input limits](https://github.com/kpdyer/libffx/blob/master/MIGRATING.md#migrating-from-v2-to-v3)
+before upgrading. They also apply when decrypting existing data.
+
 ## Quick start
 
 ```python
@@ -98,8 +101,8 @@ from both `FFXError` and `ValueError`. Wrong argument types raise `TypeError`.
 - [IP addresses](https://github.com/kpdyer/libffx/blob/master/examples/ip_address.py):
   use the integer API to preserve the address family. IPv6 scope IDs such
   as `%eth0` stay in clear text.
-- [Migrating from v1](https://github.com/kpdyer/libffx/blob/master/MIGRATING.md):
-  API changes and compatibility rules for existing ciphertexts.
+- [Migrating from v1 or v2](https://github.com/kpdyer/libffx/blob/master/MIGRATING.md)
+  covers API changes and compatibility with existing ciphertexts.
 
 ## Development
 
