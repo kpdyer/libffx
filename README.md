@@ -5,10 +5,10 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-A Python implementation of [NIST SP 800-38G FF1](https://csrc.nist.gov/publications/detail/sp/800-38g/final)
-format-preserving encryption, using AES-128/192/256 through `cryptography`.
-It maps strings to strings of the same length and alphabet, or integers to
-integers in the same range. Python 3.10+.
+libffx implements [NIST SP 800-38G FF1](https://csrc.nist.gov/publications/detail/sp/800-38g/final)
+format-preserving encryption in Python 3.10+. It uses AES-128/192/256 through
+`cryptography`. Encrypted strings keep their length and alphabet. Encrypted
+integers stay in the original range.
 
 ## Installation
 
@@ -16,8 +16,8 @@ integers in the same range. Python 3.10+.
 python -m pip install libffx
 ```
 
-**Upgrading to 3.0.0?** Check the [new input limits](https://github.com/kpdyer/libffx/blob/master/MIGRATING.md#migrating-from-v2-to-v3)
-before upgrading. They also apply when decrypting existing data.
+Before upgrading to 3.0.0, check the [new input limits](https://github.com/kpdyer/libffx/blob/master/MIGRATING.md#migrating-from-v2-to-v3).
+They also apply when you decrypt existing data.
 
 ## Quick start
 
@@ -52,12 +52,12 @@ FF1(key, *, radix=None, alphabet=None, allow_small_domain=False)
 - `key`: bytes or bytearray of exactly 16, 24, or 32 bytes.
 - `radix`: 2–36, using `"0123456789abcdefghijklmnopqrstuvwxyz"[:radix]`.
 - `alphabet`: 2–65,536 unique Unicode characters. Supply at most one of
-  `radix` and `alphabet`; omit both for an integer-only instance.
+  `radix` and `alphabet`. Omit both for an integer-only instance.
 - `allow_small_domain`: must be a boolean. Set it to `True` to lower the
   minimum domain size from 1,000,000 (Draft SP 800-38G Rev 1) to 100
   (original SP 800-38G).
 
-Reuse one instance per key; instances may be shared between threads.
+Reuse one instance per key. You can share it across threads.
 
 ```python
 cipher.encrypt(plaintext, *, tweak=b"") -> str
@@ -66,21 +66,20 @@ cipher.encrypt_int(x, *, domain, tweak=b"") -> int
 cipher.decrypt_int(y, *, domain, tweak=b"") -> int
 ```
 
-**Strings** retain their length and use the configured alphabet exactly.
+Strings retain their length and use the configured alphabet exactly.
 There is no case conversion or normalization. A length `n` must satisfy
 `2 <= n <= 8192` and `radix**n >= minimum`. At the default minimum, decimal
 strings need six characters and base-36 strings need four.
 
-**Integers** require `minimum <= domain <= 2**8192` and `0 <= value < domain`.
+Integers require `minimum <= domain <= 2**8192` and `0 <= value < domain`.
 The construction uses radix-2 FF1 over `(domain - 1).bit_length()` bits and
-cycle walking. Its results are independent of the instance's string alphabet;
-this construction is kept stable across releases.
+cycle walking. The instance's string alphabet has no effect on the result.
+The integer construction stays the same across releases.
 
-**Tweaks** are public context, supplied as bytes or bytearray shorter than
-`2**32` bytes. Use the same tweak to decrypt, and different tweaks to separate
-contexts.
+Tweaks are public. Supply a bytes or bytearray value shorter than `2**32`
+bytes. Use the same tweak to decrypt and different tweaks to separate contexts.
 
-**Errors:** `KeyLengthError`, `AlphabetError`, and `DomainError` inherit
+`KeyLengthError`, `AlphabetError`, and `DomainError` inherit
 from both `FFXError` and `ValueError`. Wrong argument types raise `TypeError`.
 
 ## Security notes
@@ -106,7 +105,7 @@ from both `FFXError` and `ValueError`. Wrong argument types raise `TypeError`.
 
 ## Development
 
-From a checkout, in a virtual environment:
+Run these commands in a virtual environment from the repository root.
 
 ```bash
 python -m pip install -e ".[dev]"

@@ -1,34 +1,31 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Supported versions
 
 Security fixes target the [latest release on PyPI](https://pypi.org/project/libffx/).
 Please check that you're using that release before reporting an issue.
 The version on `master` may be ahead of PyPI.
 
-## Reporting a Vulnerability
+## Reporting a vulnerability
 
-**Please do not report security vulnerabilities through public GitHub issues.**
+Please [report vulnerabilities privately](https://github.com/kpdyer/libffx/security/advisories/new)
+on GitHub. Do not open a public issue.
 
-Instead, report them privately through GitHub's
-[private vulnerability reporting](https://github.com/kpdyer/libffx/security/advisories/new):
+You can also open the form from the repository's Security tab by clicking
+*Report a vulnerability*. Describe the issue, list the affected versions, and
+include steps to reproduce it.
 
-1. Go to the **Security** tab of this repository.
-2. Click **Report a vulnerability**.
-3. Include a description, the affected version(s), and reproduction steps.
-
-You can expect an initial response within a few days. Once an issue is
-confirmed, a fix and a coordinated disclosure timeline will be arranged.
+You can expect an initial response within a few days. For confirmed issues,
+the next steps are to arrange a fix and coordinate the disclosure timeline.
 
 ## Scope
 
 `libffx` implements format-preserving encryption (NIST SP 800-38G FF1).
-Reports that are especially relevant include:
+The following issues are especially relevant.
 
 - Cryptographic correctness or weaknesses in the FF1 implementation
 - Timing side channels in encryption / decryption
 - Memory-safety or input-validation issues reachable from the public API
 
-Note that FFX/FPE has inherent, documented limitations (for example, small
-domains leak information). Reports that restate these known properties of the
-algorithm are considered out of scope.
+Reports that only restate documented limitations of FFX/FPE are out of scope.
+For example, small domains leak information.

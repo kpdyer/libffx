@@ -1,9 +1,8 @@
 """
 ffx - NIST SP 800-38G FF1 format-preserving encryption.
 
-Format-preserving encryption encrypts data while preserving its format:
-a 16-digit number encrypts to another 16-digit number, a DNA string over
-"ACGT" encrypts to another DNA string of the same length.
+FF1 encrypts a 16-digit number to another 16-digit number. A DNA string
+over "ACGT" encrypts to another DNA string of the same length.
 
 Example:
     >>> from ffx import FF1
