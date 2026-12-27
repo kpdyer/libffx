@@ -1,14 +1,13 @@
 """v1 compatibility: FF1 subsumes the legacy FFX[radix] mode.
 
-The legacy library implemented the FFX[radix] addendum profile, which is
-FF1 with the tweak taken as a numeral *string* rather than raw bytes.
+The legacy library implemented the FFX[radix] addendum profile. It took
+the tweak as a numeral string. FF1 takes raw bytes.
 Encoding that tweak string as ASCII bytes must reproduce every ciphertext
 in the original Voltage Security vector file (aes-ffx-vectors.txt) exactly.
 
-v1 rendered radix-36 numeral strings in lowercase (a quirk of its
-big-integer library's digit rendering), so
-radix-36 plaintexts/ciphertexts from the vector file are lowercased before
-comparison. Tweak strings are used byte-for-byte as they appear.
+The big-integer library in v1 rendered radix-36 numerals in lowercase.
+Lowercase the radix-36 plaintexts and ciphertexts from the vector file
+before comparing them. Use tweak strings byte for byte as they appear.
 """
 
 import re

@@ -113,7 +113,7 @@ class FF1:
         allow_small_domain: Relax the minimum domain size from 1,000,000
             (Draft SP 800-38G Rev 1) to 100 (original SP 800-38G).
 
-    Instances keep no per-call state and may be shared between threads.
+    Instances keep no per-call state. You can share them across threads.
 
     Messages are limited to 8192 numerals and integer domains to
     ``2**8192``; larger values raise :class:`DomainError`.
@@ -175,18 +175,15 @@ class FF1:
         # context so no global cache or reference cycle keeps the key alive.
         self._params = lru_cache(maxsize=128)(partial(_make_params, self._ecb))
 
-    # ------------------------------------------------------------------
     # String API
-    # ------------------------------------------------------------------
 
     def encrypt(self, plaintext: str, *, tweak: bytes | bytearray = b"") -> str:
-        """Encrypt a numeral string; returns a same-length string over the
-        same alphabet."""
+        """Encrypt a numeral string, preserving its length and alphabet."""
         return self._crypt_str(plaintext, tweak, encrypt=True)
 
     def decrypt(self, ciphertext: str, *, tweak: bytes | bytearray = b"") -> str:
-        """Decrypt a numeral string; inverse of :meth:`encrypt` for the
-        same key and tweak."""
+        """Decrypt a numeral string with the same key and tweak used by
+        :meth:`encrypt`."""
         return self._crypt_str(ciphertext, tweak, encrypt=False)
 
     def _crypt_str(
@@ -226,9 +223,7 @@ class FF1:
         a, b = core(a, b, params, self._round_function(params, tweak))
         return numerals.to_str(a, u) + numerals.to_str(b, n - u)
 
-    # ------------------------------------------------------------------
     # Integer API (normative wire contract; see module docstring)
-    # ------------------------------------------------------------------
 
     def encrypt_int(
         self, x: int, *, domain: int, tweak: bytes | bytearray = b""
@@ -277,9 +272,7 @@ class FF1:
             if value < domain:
                 return value
 
-    # ------------------------------------------------------------------
     # Shared validation
-    # ------------------------------------------------------------------
 
     @staticmethod
     def _check_tweak(tweak: bytes | bytearray) -> bytes:
@@ -291,9 +284,7 @@ class FF1:
             raise DomainError("tweak must be shorter than 2**32 bytes")
         return bytes(tweak)
 
-    # ------------------------------------------------------------------
     # FF1 core (SP 800-38G Algorithms 7 and 8)
-    # ------------------------------------------------------------------
 
     def _cbc_mac(self, x: int, blocks: int) -> int:
         """The final block of the zero-IV AES-CBC-MAC over x encoded as
