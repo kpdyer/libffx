@@ -121,5 +121,11 @@ Tests cover the official NIST FF1 samples (AES-128/192/256), legacy
 FFX[radix] vectors, input validation, integer domains, and shared instances.
 See `python benchmark.py --help` for timing options.
 
+## Related projects
+
+- [libfte](https://github.com/kpdyer/libfte): format-transforming encryption library that uses `libffx` for FF1 mode.
+- [bijectioneer](https://github.com/kpdyer/bijectioneer): rank and unrank strings from regular expressions and unambiguous context-free grammars without lookup tables.
+- [fteproxy](https://github.com/kpdyer/fteproxy): programmable proxy built on `libfte` for format-transforming network traffic.
+
 [MIT license](https://github.com/kpdyer/libffx/blob/master/LICENSE) ·
 [Report a vulnerability](https://github.com/kpdyer/libffx/blob/master/SECURITY.md)
