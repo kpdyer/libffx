@@ -84,6 +84,29 @@ class TestAlphabetConfig:
         with pytest.raises(AlphabetError):
             cipher.encrypt(message)
 
+    @pytest.mark.parametrize(
+        "message",
+        ["ABCDEF", "aBcDeF", "1_2345", "+12345", "-12345", " 12345", "12345 ", "１２３４５６"],
+    )
+    def test_radix36_only_exact_alphabet_characters(self, message):
+        # int(message, 36) would accept these.
+        cipher = FF1(KEY, radix=36)
+        with pytest.raises(AlphabetError):
+            cipher.encrypt(message)
+        with pytest.raises(AlphabetError):
+            cipher.decrypt(message)
+
+    @pytest.mark.parametrize("radix", [2, 4, 8, 10, 16, 32, 36])
+    def test_numerals_to_int_empty_string_is_zero(self, radix):
+        cipher = FF1(KEY, radix=radix)
+        assert cipher._numerals is not None
+        assert cipher._numerals.to_int("") == 0
+
+    def test_numerals_custom_alphabet_to_int_empty_string_is_zero(self):
+        cipher = FF1(KEY, alphabet="ACGT")
+        assert cipher._numerals is not None
+        assert cipher._numerals.to_int("") == 0
+
     def test_message_must_be_str(self):
         cipher = FF1(KEY, radix=10)
         with pytest.raises(TypeError):
