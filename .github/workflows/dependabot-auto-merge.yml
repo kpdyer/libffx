@@ -35,14 +35,26 @@ jobs:
       # Required CI and security checks gate the merge. Major updates and
       # release-only actions need a maintainer to inspect and merge the PR.
       - name: Enable squash auto-merge for routine updates
-        if: >-
-          (steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor') &&
-          !contains(steps.metadata.outputs.dependency-names, 'pypa/gh-action-pypi-publish') &&
-          !contains(steps.metadata.outputs.dependency-names, 'actions/upload-artifact') &&
-          !contains(steps.metadata.outputs.dependency-names, 'actions/download-artifact')
-        run: gh pr merge --auto --squash --match-head-commit "$PR_HEAD_SHA" "$PR_URL"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_URL: ${{ github.event.pull_request.html_url }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          DEPENDENCY_NAMES: ${{ steps.metadata.outputs.dependency-names }}
+          UPDATES: ${{ steps.metadata.outputs.updated-dependencies-json }}
+        run: |
+          # Check every member of a grouped update before enabling auto-merge.
+          if [ -n "$DEPENDENCY_NAMES" ] && jq -e '
+            type == "array" and length > 0 and all(.[];
+              (.updateType == "version-update:semver-patch" or
+               .updateType == "version-update:semver-minor") and
+              (.dependencyName | type == "string" and length > 0) and
+              (.dependencyName | ascii_downcase | IN(
+                "actions/upload-artifact", "actions/download-artifact",
+                "pypa/gh-action-pypi-publish"
+              ) | not)
+            )
+          ' <<< "$UPDATES" > /dev/null; then
+            gh pr merge --auto --squash --match-head-commit "$PR_HEAD_SHA" "$PR_URL"
+          else
+            echo "This update requires manual review."
+          fi
