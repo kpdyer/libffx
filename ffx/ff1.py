@@ -332,20 +332,30 @@ class FF1:
             x = base ^ (i << i_shift) ^ b
             if tail == 1:
                 # codeql[py/weak-cryptographic-algorithm] One-block CIPH_K; see __init__.
-                r_int = int.from_bytes(ecb_encrypt(x.to_bytes(16, "big")), "big")
+                rb = ecb_encrypt(x.to_bytes(16, "big"))
+                r_int = int.from_bytes(rb, "big")
+                r_bytes: bytes | None = rb
             else:
                 r_int = cbc_mac(x, tail)
+                r_bytes = None
 
             # S = first d bytes of R || AES(R xor [1]) || AES(R xor [2]) || ...
             # The extension blocks are independent, so one ECB call
             # encrypts them all.
             if d <= 16:
                 return r_int >> (8 * (16 - d))
+            if d <= 32:
+                # codeql[py/weak-cryptographic-algorithm] Independent S-extension block.
+                ext1 = ecb_encrypt((r_int ^ 1).to_bytes(16, "big"))
+                return (
+                    (r_int << (8 * (d - 16)))
+                    | (int.from_bytes(ext1, "big") >> (8 * (32 - d)))
+                )
             # codeql[py/weak-cryptographic-algorithm] Independent S-extension blocks.
             extension = ecb_encrypt(b"".join(
                 (r_int ^ j).to_bytes(16, "big") for j in range(1, (d + 15) // 16)
             ))
-            S = r_int.to_bytes(16, "big") + extension
+            S = (r_int.to_bytes(16, "big") if r_bytes is None else r_bytes) + extension
             return int.from_bytes(S[:d], "big")
 
         return F
