@@ -70,6 +70,57 @@ class _PerThreadECB(threading.local):
         self.encrypt = cipher.encryptor().update
 
 
+class _PerThreadCBC(threading.local):
+    """One persistent zero-IV AES-CBC encryptor per thread.
+
+    Each update() chains from the previous ciphertext block. XORing that
+    block into the first plaintext block of the next call cancels the
+    chaining value, matching a fresh zero-IV CBC encryptor without
+    re-running the AES key schedule. Any exception drops the thread-local
+    encryptor and chain value so no stale state survives.
+    """
+
+    def __init__(self, cipher: Cipher[modes.CBC]) -> None:
+        self._cipher = cipher
+        self.update: Callable[[bytes], bytes] | None = None
+        self.chain = 0
+
+    def mac(self, x: int, blocks: int) -> int:
+        update = self.update
+        if update is None:
+            update = self._cipher.encryptor().update
+            self.update = update
+            self.chain = 0
+        else:
+            x ^= self.chain << (128 * (blocks - 1))
+        data = x.to_bytes(16 * blocks, "big")
+        try:
+            ct = update(data)
+        except BaseException:
+            self.update = None
+            self.chain = 0
+            raise
+        r_int = int.from_bytes(ct[-16:], "big")
+        self.chain = r_int
+        return r_int
+
+
+@lru_cache(maxsize=128)
+def _extension_masks(blocks: int) -> tuple[int, int]:
+    """Return ``(rep_pattern, counter_offset_int)`` for ``blocks`` lanes.
+
+    For a 128-bit ``r_int``, ``(r_int * rep_pattern) ^ counter_offset_int``
+    packs ``(r_int ^ 1) || ... || (r_int ^ blocks)`` into one big-endian
+    ``16 * blocks``-byte integer.
+    """
+    rep = 0
+    offsets = 0
+    for j in range(1, blocks + 1):
+        rep = (rep << 128) | 1
+        offsets = (offsets << 128) | j
+    return rep, offsets
+
+
 def _make_params(ecb: _PerThreadECB, radix: int, n: int, t: int) -> _FParams:
     """Compute the FF1 header and moduli for n numerals and t tweak bytes."""
     u = n // 2
@@ -127,12 +178,10 @@ class FF1:
         '0123456789'
     """
 
-    # For a CBC-MAC over this many 16-byte blocks or fewer, folding the
-    # blocks through the persistent ECB context in Python beats creating
-    # a fresh AES-CBC context (which re-runs the AES key schedule). Above
-    # this size the per-block Python overhead dominates and the C CBC path
-    # is faster; the crossover is between 5 and 6 blocks in practice.
-    _MAC_INLINE_MAX_BLOCKS = 5
+    # For a single 16-byte block, going through the persistent ECB context
+    # avoids the chaining XOR. For 2 or more blocks, the persistent CBC
+    # context runs the chain in C without re-running the AES key schedule.
+    _MAC_INLINE_MAX_BLOCKS = 1
 
     def __init__(
         self,
@@ -168,9 +217,9 @@ class FF1:
         # runs once per thread.
         aes = algorithms.AES(key)
         self._ecb = _PerThreadECB(Cipher(aes, modes.ECB()))
-        # Cipher description for the long-MAC CBC path; encryptor() on it
-        # creates a fresh zero-IV context per call.
-        self._cbc_cipher = Cipher(aes, modes.CBC(b"\x00" * 16))
+        # One persistent zero-IV CBC encryptor per thread per FF1 instance;
+        # chain compensation lets multi-block MACs reuse the key schedule.
+        self._cbc = _PerThreadCBC(Cipher(aes, modes.CBC(b"\x00" * 16)))
         # Limit retained length combinations. Bind only the thread-local
         # context so no global cache or reference cycle keeps the key alive.
         self._params = lru_cache(maxsize=128)(partial(_make_params, self._ecb))
@@ -289,9 +338,9 @@ class FF1:
     def _cbc_mac(self, x: int, blocks: int) -> int:
         """The final block of the zero-IV AES-CBC-MAC over x encoded as
         ``blocks`` big-endian 16-byte blocks."""
-        data = x.to_bytes(16 * blocks, "big")
         if blocks > self._MAC_INLINE_MAX_BLOCKS:
-            return int.from_bytes(self._cbc_cipher.encryptor().update(data)[-16:], "big")
+            return self._cbc.mac(x, blocks)
+        data = x.to_bytes(16 * blocks, "big")
         r_int = 0
         for off in range(0, len(data), 16):
             blk = int.from_bytes(data[off:off + 16], "big") ^ r_int
@@ -325,6 +374,9 @@ class FF1:
         ) ^ (chain << (128 * (tail - 1)))
         i_shift = 8 * b_bytes
         d = params.d
+        ext_blocks = (d - 1) // 16
+        ext_rep, ext_offsets = _extension_masks(ext_blocks) if ext_blocks > 1 else (0, 0)
+        ext_width = 16 * ext_blocks
         ecb_encrypt = self._ecb.encrypt
         cbc_mac = self._cbc_mac
 
@@ -352,9 +404,9 @@ class FF1:
                     | (int.from_bytes(ext1, "big") >> (8 * (32 - d)))
                 )
             # codeql[py/weak-cryptographic-algorithm] Independent S-extension blocks.
-            extension = ecb_encrypt(b"".join(
-                (r_int ^ j).to_bytes(16, "big") for j in range(1, (d + 15) // 16)
-            ))
+            extension = ecb_encrypt(
+                ((r_int * ext_rep) ^ ext_offsets).to_bytes(ext_width, "big")
+            )
             S = (r_int.to_bytes(16, "big") if r_bytes is None else r_bytes) + extension
             return int.from_bytes(S[:d], "big")
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import string
+from functools import lru_cache
 from typing import NamedTuple
 
 from .exceptions import AlphabetError
@@ -21,6 +22,12 @@ _BUILTINS: dict[str, tuple[str, int | None]] = {
 }
 
 
+@lru_cache(maxsize=256)
+def _radix_power(radix: int, k: int) -> int:
+    result: int = radix ** k
+    return result
+
+
 class Numerals(NamedTuple):
     alphabet: str
     radix: int
@@ -28,6 +35,8 @@ class Numerals(NamedTuple):
     min_length: int
     format_spec: str | None
     chunk_size: int | None
+    use_builtin_int: bool = False
+    int_chunk_size: int | None = 64
 
     @classmethod
     def from_config(
@@ -63,18 +72,35 @@ class Numerals(NamedTuple):
         while radix ** min_length < min_domain:
             min_length += 1
         spec, chunk_size = _BUILTINS.get(alphabet, (None, 64))
-        return cls(alphabet, radix, lookup, min_length, spec, chunk_size)
+        use_builtin_int = radix <= 36 and alphabet == _BASE36_ALPHABET[:radix]
+        if spec is not None:
+            int_chunk_size = chunk_size
+        elif use_builtin_int:
+            # Power-of-two bases are exempt from Python's int_max_str_digits limit.
+            int_chunk_size = None if radix in (4, 32) else 512
+        else:
+            int_chunk_size = 64
+        return cls(
+            alphabet,
+            radix,
+            lookup,
+            min_length,
+            spec,
+            chunk_size,
+            use_builtin_int,
+            int_chunk_size,
+        )
 
     def to_int(self, s: str) -> int:
         """NUM_radix(s): fold a numeral string to an integer."""
-        if self.chunk_size and len(s) > self.chunk_size:
+        if self.int_chunk_size and len(s) > self.int_chunk_size:
             k = len(s) // 2
-            scale: int = self.radix ** k
+            scale = _radix_power(self.radix, k)
             return self.to_int(s[:-k]) * scale + self.to_int(s[-k:])
         # int() also accepts signs, whitespace, underscores and uppercase.
         # Only use it if stripping the exact alphabet leaves nothing.
-        if self.format_spec and not s.strip(self.alphabet):
-            return int(s, self.radix)
+        if self.use_builtin_int and not s.strip(self.alphabet):
+            return int(s, self.radix) if s else 0
         radix = self.radix
         lookup = self.char_to_digit
         x = 0
@@ -93,7 +119,7 @@ class Numerals(NamedTuple):
         string."""
         if self.chunk_size and width > self.chunk_size:
             k = width // 2
-            high, low = divmod(x, self.radix ** k)
+            high, low = divmod(x, _radix_power(self.radix, k))
             return self.to_str(high, width - k) + self.to_str(low, k)
         if self.format_spec is not None:
             return format(x, self.format_spec).zfill(width)
