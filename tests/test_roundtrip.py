@@ -136,6 +136,7 @@ def _reference_ff1_encrypt(key, alphabet, plaintext, tweak):
         R = Cipher(aes, modes.CBC(b"\x00" * 16)).encryptor().update(P + Q)[-16:]
         r_int = int.from_bytes(R, "big")
         blocks = [R]
+        # codeql[py/weak-cryptographic-algorithm] NIST SP 800-38G FF1 reference S-extension requires single-block AES-ECB.
         ecb = Cipher(aes, modes.ECB()).encryptor()
         for j in range(1, (d + 15) // 16):
             blocks.append(ecb.update((r_int ^ j).to_bytes(16, "big")))
